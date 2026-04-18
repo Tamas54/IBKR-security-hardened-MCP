@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>IBKR MCP Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: ['selector', '[data-theme="dark"]'], theme: { extend: {
+      colors: {
+        panel: { 900:'#0f1117', 800:'#181b24', 700:'#22262f', 600:'#2c313b' },
+        accent: { green:'#22c55e', red:'#ef4444', blue:'#3b82f6', gold:'#d4af37', purple:'#9333ea' },
+      },
+      fontFamily: { body: ['"IBM Plex Sans"', 'system-ui'], mono: ['"IBM Plex Mono"', 'monospace'] },
+    }}}
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <style>
+    body { font-family: 'IBM Plex Sans', system-ui; background: #0f1117; color: #e0e0e0; }
+    .glass { background: rgba(24,27,36,0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.06); }
+    .pulse-green { animation: pulseG 2s infinite; }
+    @keyframes pulseG { 0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,0.4)} 50%{box-shadow:0 0 0 8px rgba(34,197,94,0)} }
+    .pulse-red { animation: pulseR 2s infinite; }
+    @keyframes pulseR { 0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0.4)} 50%{box-shadow:0 0 0 8px rgba(239,68,68,0)} }
+    .ticker-up { color: #22c55e; }
+    .ticker-down { color: #ef4444; }
+    table { border-collapse: separate; border-spacing: 0; }
+    th { position: sticky; top: 0; background: #181b24; z-index: 1; }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+
+  <!-- Header -->
+  <header class="flex items-center justify-between mb-6">
+    <div class="flex items-center gap-3">
+      <div id="statusDot" class="w-3 h-3 rounded-full bg-red-500"></div>
+      <h1 class="text-xl font-semibold">IBKR MCP <span class="text-accent-gold">Dashboard</span></h1>
+    </div>
+    <div class="flex items-center gap-4">
+      <span id="clock" class="text-sm font-mono text-gray-400"></span>
+      <span id="marketStatus" class="text-xs font-mono px-2 py-1 rounded bg-panel-700 text-gray-400">--</span>
+      <button id="refreshBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-accent-blue/15 text-accent-blue border border-accent-blue/30 hover:bg-accent-blue/25 transition">
+        Refresh
+      </button>
+    </div>
+  </header>
+
+  <!-- Top Row: Account + P&L -->
+  <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+    <div class="glass rounded-xl p-4">
+      <p class="text-xs text-gray-500 uppercase tracking-wider mb-1">Net Liquidation</p>
+      <p id="nlv" class="text-2xl font-semibold font-mono">--</p>
+    </div>
+    <div class="glass rounded-xl p-4">
+      <p class="text-xs text-gray-500 uppercase tracking-wider mb-1">Unrealized P&L</p>
+      <p id="upl" class="text-2xl font-semibold font-mono">--</p>
+    </div>
+    <div class="glass rounded-xl p-4">
+      <p class="text-xs text-gray-500 uppercase tracking-wider mb-1">Realized P&L</p>
+      <p id="rpl" class="text-2xl font-semibold font-mono">--</p>
+    </div>
+    <div class="glass rounded-xl p-4">
+      <p class="text-xs text-gray-500 uppercase tracking-wider mb-1">Buying Power</p>
+      <p id="bp" class="text-2xl font-semibold font-mono">--</p>
+    </div>
+  </div>
+
+  <!-- Positions Table -->
+  <div class="glass rounded-xl p-4 mb-4">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-semibold text-gray-300 uppercase tracking-wider">Open Positions</h2>
+      <span id="posCount" class="text-xs font-mono text-gray-500">0 positions</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs text-gray-500 uppercase tracking-wider border-b border-panel-700">
+            <th class="text-left py-2 px-3">Symbol</th>
+            <th class="text-right py-2 px-3">Qty</th>
+            <th class="text-right py-2 px-3">Avg Cost</th>
+            <th class="text-right py-2 px-3">Mkt Price</th>
+            <th class="text-right py-2 px-3">Mkt Value</th>
+            <th class="text-right py-2 px-3">Unrl P&L</th>
+            <th class="text-right py-2 px-3">%</th>
+          </tr>
+        </thead>
+        <tbody id="positionsBody">
+          <tr><td colspan="7" class="text-center py-8 text-gray-600">No positions loaded</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Orders Table -->
+  <div class="glass rounded-xl p-4 mb-4">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-semibold text-gray-300 uppercase tracking-wider">Open Orders</h2>
+      <span id="orderCount" class="text-xs font-mono text-gray-500">0 orders</span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs text-gray-500 uppercase tracking-wider border-b border-panel-700">
+            <th class="text-left py-2 px-3">Symbol</th>
+            <th class="text-left py-2 px-3">Side</th>
+            <th class="text-left py-2 px-3">Type</th>
+            <th class="text-right py-2 px-3">Qty</th>
+            <th class="text-right py-2 px-3">Price</th>
+            <th class="text-left py-2 px-3">TIF</th>
+            <th class="text-left py-2 px-3">Status</th>
+          </tr>
+        </thead>
+        <tbody id="ordersBody">
+          <tr><td colspan="7" class="text-center py-8 text-gray-600">No orders loaded</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Recent Trades -->
+  <div class="glass rounded-xl p-4 mb-4">
+    <h2 class="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-3">Recent Trades</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs text-gray-500 uppercase tracking-wider border-b border-panel-700">
+            <th class="text-left py-2 px-3">Time</th>
+            <th class="text-left py-2 px-3">Symbol</th>
+            <th class="text-left py-2 px-3">Side</th>
+            <th class="text-right py-2 px-3">Qty</th>
+            <th class="text-right py-2 px-3">Price</th>
+            <th class="text-right py-2 px-3">Realized P&L</th>
+          </tr>
+        </thead>
+        <tbody id="tradesBody">
+          <tr><td colspan="6" class="text-center py-8 text-gray-600">No trades loaded</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Connection Log -->
+  <div class="glass rounded-xl p-4">
+    <h2 class="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-3">Event Log</h2>
+    <div id="logContainer" class="h-40 overflow-y-auto font-mono text-xs text-gray-500 space-y-1">
+      <p>[--:--:--] Dashboard initialized. Configure BASE_URL and click Refresh.</p>
+    </div>
+  </div>
+
+  <script>
+  (function(){
+    'use strict';
+
+    // Configure this to point to your MCP server or IBKR Gateway directly
+    const BASE_URL = localStorage.getItem('ibkr_base_url') || '';
+
+    const $ = id => document.getElementById(id);
+    const fmt = (n, d=2) => n != null ? Number(n).toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d}) : '--';
+    const fmtPL = (n) => {
+      if (n == null) return '--';
+      const v = Number(n);
+      const s = v >= 0 ? `+$${fmt(Math.abs(v))}` : `-$${fmt(Math.abs(v))}`;
+      return s;
+    };
+    const plClass = (n) => Number(n) >= 0 ? 'ticker-up' : 'ticker-down';
+
+    function log(msg) {
+      const t = new Date().toLocaleTimeString('en-US', {hour12:false});
+      const el = document.createElement('p');
+      el.textContent = `[${t}] ${msg}`;
+      $('logContainer').appendChild(el);
+      $('logContainer').scrollTop = $('logContainer').scrollHeight;
+    }
+
+    function updateClock() {
+      $('clock').textContent = new Date().toLocaleTimeString('en-US', {hour12:false, timeZone:'America/New_York'}) + ' ET';
+      const h = new Date(new Date().toLocaleString("en-US", {timeZone: "America/New_York"})).getHours();
+      const d = new Date().getDay();
+      const isOpen = d > 0 && d < 6 && h >= 9 && h < 16;
+      const ms = $('marketStatus');
+      ms.textContent = isOpen ? 'MARKET OPEN' : 'MARKET CLOSED';
+      ms.className = `text-xs font-mono px-2 py-1 rounded ${isOpen ? 'bg-accent-green/15 text-accent-green' : 'bg-panel-700 text-gray-400'}`;
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    async function fetchAPI(path) {
+      if (!BASE_URL) return null;
+      try {
+        const r = await fetch(`${BASE_URL}${path}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return await r.json();
+      } catch(e) {
+        log(`API Error [${path}]: ${e.message}`);
+        return null;
+      }
+    }
+
+    async function refreshAccount() {
+      log('Fetching account summary...');
+      const data = await fetchAPI('/portfolio/accounts');
+      if (!data) return;
+
+      // Try to get account summary
+      const accounts = Array.isArray(data) ? data : [data];
+      if (accounts.length > 0) {
+        const acctId = accounts[0].accountId || accounts[0].id || Object.keys(accounts[0])[0];
+        const summary = await fetchAPI(`/portfolio/${acctId}/summary`);
+        if (summary) {
+          $('nlv').textContent = '$' + fmt(summary.netliquidationvalue?.amount || summary.netliquidation?.amount || 0);
+          $('upl').textContent = fmtPL(summary.unrealizedpnl?.amount || 0);
+          $('upl').className = `text-2xl font-semibold font-mono ${plClass(summary.unrealizedpnl?.amount || 0)}`;
+          $('rpl').textContent = fmtPL(summary.realizedpnl?.amount || 0);
+          $('rpl').className = `text-2xl font-semibold font-mono ${plClass(summary.realizedpnl?.amount || 0)}`;
+          $('bp').textContent = '$' + fmt(summary.buyingpower?.amount || summary.availablefunds?.amount || 0);
+          log('Account summary loaded');
+        }
+      }
+    }
+
+    async function refreshPositions() {
+      log('Fetching positions...');
+      const data = await fetchAPI('/portfolio/accounts');
+      if (!data) return;
+      const accounts = Array.isArray(data) ? data : [data];
+      if (accounts.length === 0) return;
+      const acctId = accounts[0].accountId || accounts[0].id;
+
+      const positions = await fetchAPI(`/portfolio/${acctId}/positions/0`);
+      if (!positions || !Array.isArray(positions)) {
+        $('positionsBody').innerHTML = '<tr><td colspan="7" class="text-center py-8 text-gray-600">No positions</td></tr>';
+        $('posCount').textContent = '0 positions';
+        return;
+      }
+
+      $('posCount').textContent = `${positions.length} positions`;
+      $('positionsBody').innerHTML = positions.map(p => {
+        const upl = p.unrealizedPnl || 0;
+        const pct = p.unrealizedPnlPercent || (p.avgCost ? ((p.mktPrice - p.avgCost) / p.avgCost * 100) : 0);
+        return `<tr class="border-b border-panel-800 hover:bg-panel-700/50">
+          <td class="py-2 px-3 font-medium">${p.contractDesc || p.ticker || '--'}</td>
+          <td class="py-2 px-3 text-right font-mono ${p.position > 0 ? 'ticker-up' : 'ticker-down'}">${p.position || p.qty || 0}</td>
+          <td class="py-2 px-3 text-right font-mono">$${fmt(p.avgCost || p.avgPrice || 0)}</td>
+          <td class="py-2 px-3 text-right font-mono">$${fmt(p.mktPrice || p.lastPrice || 0)}</td>
+          <td class="py-2 px-3 text-right font-mono">$${fmt(p.mktValue || 0)}</td>
+          <td class="py-2 px-3 text-right font-mono ${plClass(upl)}">${fmtPL(upl)}</td>
+          <td class="py-2 px-3 text-right font-mono ${plClass(pct)}">${Number(pct).toFixed(2)}%</td>
+        </tr>`;
+      }).join('');
+      log(`Loaded ${positions.length} positions`);
+    }
+
+    async function refreshOrders() {
+      log('Fetching orders...');
+      const data = await fetchAPI('/iserver/account/orders');
+      if (!data) return;
+
+      const orders = Array.isArray(data) ? data : (data.orders || []);
+      $('orderCount').textContent = `${orders.length} orders`;
+
+      if (orders.length === 0) {
+        $('ordersBody').innerHTML = '<tr><td colspan="7" class="text-center py-8 text-gray-600">No open orders</td></tr>';
+        return;
+      }
+
+      $('ordersBody').innerHTML = orders.map(o => {
+        const sideClass = (o.side || '').toUpperCase() === 'BUY' ? 'ticker-up' : 'ticker-down';
+        return `<tr class="border-b border-panel-800 hover:bg-panel-700/50">
+          <td class="py-2 px-3 font-medium">${o.ticker || o.symbol || '--'}</td>
+          <td class="py-2 px-3 ${sideClass} font-medium">${(o.side || '').toUpperCase()}</td>
+          <td class="py-2 px-3">${o.orderType || '--'}</td>
+          <td class="py-2 px-3 text-right font-mono">${o.totalSize || o.quantity || '--'}</td>
+          <td class="py-2 px-3 text-right font-mono">$${fmt(o.price || 0)}</td>
+          <td class="py-2 px-3">${o.timeInForce || o.tif || '--'}</td>
+          <td class="py-2 px-3"><span class="px-2 py-0.5 rounded text-xs ${
+            o.status === 'Filled' ? 'bg-accent-green/15 text-accent-green' :
+            o.status === 'Cancelled' ? 'bg-accent-red/15 text-accent-red' :
+            'bg-accent-blue/15 text-accent-blue'
+          }">${o.status || '--'}</span></td>
+        </tr>`;
+      }).join('');
+      log(`Loaded ${orders.length} orders`);
+    }
+
+    async function refreshTrades() {
+      log('Fetching recent trades...');
+      const data = await fetchAPI('/iserver/account/trades');
+      if (!data) return;
+
+      const trades = Array.isArray(data) ? data : [];
+      if (trades.length === 0) {
+        $('tradesBody').innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-600">No recent trades</td></tr>';
+        return;
+      }
+
+      $('tradesBody').innerHTML = trades.slice(0, 20).map(t => {
+        const sideClass = (t.side || '').toUpperCase() === 'BOT' || (t.side || '').toUpperCase() === 'BUY' ? 'ticker-up' : 'ticker-down';
+        return `<tr class="border-b border-panel-800 hover:bg-panel-700/50">
+          <td class="py-2 px-3 font-mono text-xs text-gray-400">${t.trade_time || t.executionTime || '--'}</td>
+          <td class="py-2 px-3 font-medium">${t.symbol || t.contractDescription || '--'}</td>
+          <td class="py-2 px-3 ${sideClass} font-medium">${(t.side || '').toUpperCase()}</td>
+          <td class="py-2 px-3 text-right font-mono">${t.size || t.quantity || '--'}</td>
+          <td class="py-2 px-3 text-right font-mono">$${fmt(t.price || 0)}</td>
+          <td class="py-2 px-3 text-right font-mono ${plClass(t.realizedPnl || 0)}">${fmtPL(t.realizedPnl)}</td>
+        </tr>`;
+      }).join('');
+      log(`Loaded ${trades.length} trades`);
+    }
+
+    async function refreshAll() {
+      $('statusDot').className = 'w-3 h-3 rounded-full bg-yellow-500 animate-pulse';
+      log('Refreshing all data...');
+
+      if (!BASE_URL) {
+        const url = prompt('Enter IBKR Gateway or MCP Server URL (e.g. https://localhost:5055/v1/api):');
+        if (url) {
+          localStorage.setItem('ibkr_base_url', url);
+          location.reload();
+          return;
+        }
+        log('No URL configured. Set ibkr_base_url in localStorage.');
+        $('statusDot').className = 'w-3 h-3 rounded-full bg-red-500 pulse-red';
+        return;
+      }
+
+      try {
+        await Promise.all([refreshAccount(), refreshPositions(), refreshOrders(), refreshTrades()]);
+        $('statusDot').className = 'w-3 h-3 rounded-full bg-accent-green pulse-green';
+        log('All data refreshed successfully');
+      } catch(e) {
+        $('statusDot').className = 'w-3 h-3 rounded-full bg-red-500 pulse-red';
+        log(`Refresh error: ${e.message}`);
+      }
+    }
+
+    $('refreshBtn').addEventListener('click', refreshAll);
+
+    // Auto-refresh if URL is set
+    if (BASE_URL) {
+      log(`Configured: ${BASE_URL}`);
+      refreshAll();
+      setInterval(refreshAll, 30000);
+    } else {
+      log('No IBKR URL configured. Click Refresh to set up.');
+    }
+
+  })();
+  </script>
+</body>
+</html>
